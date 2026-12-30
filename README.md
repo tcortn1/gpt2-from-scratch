@@ -109,14 +109,46 @@ Training settings are read from environment variables:
 | `DATA_ROOT` | `edu_fineweb10B` | folder with the token shards |
 | `LOG_DIR` | `log` | folder for `log.txt` and checkpoints |
 
-Analysis scripts: `plot_log.py`, `plot_compare.py`, `plot_lr_finder.py`, `attn_maps.py`, `ablate.py` and `ctx_length.py`. The training logs of every run are in `results/logs/`.
+The analysis scripts run as modules from the repo root, for example:
+
+```bash
+python -m analysis.ablate --ckpt log/model_06999.pt --sweep
+python -m analysis.plot_compare wpe=results/logs/wpe_2k.txt rope=results/logs/rope_2k.txt
+```
+
+The logit lens is a notebook: [`notebooks/logit_lens.ipynb`](notebooks/logit_lens.ipynb). It reads the checkpoint paths from `CKPT` and `OLD_CKPT`.
+
+## Project structure
+
+```
+train_gpt2.py        training: DDP, LR schedule, evals, checkpoints, resume, LR finder
+sample_gpt2.py       generate text from a checkpoint or from OpenAI's GPT-2
+fineweb.py           download and tokenize FineWeb-Edu into token shards
+gpt/
+  model.py           the GPT-2 model (learned positions or RoPE), checkpoint loading, sampling
+  hellaswag.py       HellaSwag download and rendering
+  plotting.py        shared plot style, GPT-2 reference values, log parsing
+analysis/            plots, attention maps, head ablation, context length test
+notebooks/           logit lens
+cloud/               Lambda Cloud launcher, instance guard and setup script
+results/             logs and plots of every run
+```
+
+Every script imports the model from `gpt/model.py`, so training, sampling and the analysis all run the same code.
 
 ## Lambda Cloud tooling
 
-`lambda.sh` wraps the Lambda Cloud API: list GPU types, launch an instance with a persistent filesystem, push code, open a shell and terminate. Two guards keep a forgotten run from getting expensive:
+`cloud/lambda.sh` wraps the Lambda Cloud API: list GPU types, launch an instance with a persistent filesystem, push code, open a shell and terminate. Two guards keep a forgotten run from getting expensive:
 
 - `up --max-hours N` starts a watchdog on your own machine that terminates the instance after N hours, whatever happens.
 - `guard` starts a watchdog on the instance itself. It terminates the instance when training has stopped for 10 minutes, when the log has not changed for 20 minutes, when training never started within 30 minutes, or at a hard deadline.
+
+```bash
+cloud/lambda.sh up gpu_8x_a100_80gb_sxm4 --fs data --max-hours 1.5
+cloud/lambda.sh push
+cloud/lambda.sh guard 1.25 train_gpt2.py /lambda/nfs/data/log/train.out
+cloud/lambda.sh down
+```
 
 The API key is read from `LAMBDA_API_KEY` or `~/.config/lambda/api_key` and is never stored in the scripts.
 

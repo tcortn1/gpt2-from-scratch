@@ -17,7 +17,7 @@ import tiktoken
 import torch
 
 DATA_CACHE_DIR = os.environ.get(
-    "HELLASWAG_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hellaswag")
+    "HELLASWAG_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hellaswag")
 )
 
 HF_DATASET = "Rowan/hellaswag"

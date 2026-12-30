@@ -6,8 +6,8 @@ log/
 lambda_out/
 
 # local Lambda state
-.lambda_instance
-.lambda_watchdog*
+cloud/.lambda_instance
+cloud/.lambda_watchdog*
 
 __pycache__/
 .venv/

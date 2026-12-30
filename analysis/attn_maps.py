@@ -6,7 +6,7 @@ Writes two PNGs next to the checkpoint (or into --out):
                        hardest from the last token to --subject)
 
 Usage:
-    .venv/bin/python attn_maps.py --ckpt lambda_out/run_7000/model_06999.pt \
+    python -m analysis.attn_maps --ckpt log/model_06999.pt \
         --prompt "The Eiffel Tower is located in the city of" --subject " Tower"
 """
 
@@ -20,41 +20,32 @@ import tiktoken
 import torch
 import torch.nn.functional as F
 
-from sample_gpt2 import load_checkpoint, rope
+from gpt.model import GPT2_VOCAB, load_checkpoint
+from gpt.plotting import COLORS, TEXT, TEXT_2
 
-TEXT, TEXT_2 = "#191919", "#666666"
 BLUES = "Blues"  # sequential, one hue light -> dark: attention weight is a magnitude
 
 
 @torch.no_grad()
 def run_with_attention(model, idx):
     """Forward pass that also returns every layer's attention weights: list of (n_head, T, T)."""
-    tr = model.transformer
-    B, T = idx.shape
-    x = tr.wte(idx)
-    if not model.config.use_rope:
-        x = x + tr.wpe(torch.arange(T, device=idx.device))
+    T = idx.size(1)
     mask = torch.ones(T, T, dtype=torch.bool, device=idx.device).tril()
+    x = model.embed(idx)
     atts = []
-    for block in tr.h:
-        a = block.attn
-        h = block.ln_1(x)
-        q, k, _ = a.c_attn(h).split(a.n_embd, dim=2)
-        hs = a.n_embd // a.n_head
-        q, k = (t.view(B, T, a.n_head, hs).transpose(1, 2) for t in (q, k))
-        if model.config.use_rope:
-            q, k = rope(q), rope(k)
-        att = (q @ k.transpose(-2, -1)) / math.sqrt(hs)
+    for block in model.transformer.h:
+        q, k, _ = block.attn.heads(block.ln_1(x))
+        att = (q @ k.transpose(-2, -1)) / math.sqrt(q.size(-1))  # the weights flash attention never materializes
         att = F.softmax(att.masked_fill(~mask, float("-inf")), dim=-1)
         atts.append(att[0].cpu().numpy())
-        x = block(x)  # the real block (flash attention) moves the residual stream on
-    logits = model.lm_head(tr.ln_f(x))
+        x = block(x)  # the real block moves the residual stream on
+    logits = model.lm_head(model.transformer.ln_f(x))
     return atts, logits[0, -1]
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ckpt", default="lambda_out/run_7000/model_06999.pt")
+    ap.add_argument("--ckpt", required=True, help="checkpoint from train_gpt2.py")
     ap.add_argument("--prompt", default="The Eiffel Tower is located in the city of")
     ap.add_argument("--subject", default=" Tower", help="token to rank heads by (last-token attention to it)")
     ap.add_argument("--layer", type=int, help="layer for the T x T plot (with --head)")
@@ -63,7 +54,6 @@ def main():
     args = ap.parse_args()
 
     model, label = load_checkpoint(args.ckpt, "cpu")
-    model.eval()
     enc = tiktoken.get_encoding("gpt2")
     # prepend <|endoftext|>: training docs start with it, and heads use it as a "look nowhere" sink
     ids = [enc.eot_token] + enc.encode(args.prompt)
@@ -71,7 +61,7 @@ def main():
     atts, last_logits = run_with_attention(model, torch.tensor([ids]))
     n_layer, n_head, T = len(atts), atts[0].shape[0], len(ids)
 
-    probs = F.softmax(last_logits[:50257], dim=-1)
+    probs = F.softmax(last_logits[:GPT2_VOCAB], dim=-1)
     top = torch.topk(probs, 5)
     print(label)
     print("next-token prediction:", ", ".join(f"{enc.decode([int(i)])!r} {p:.1%}" for p, i in zip(top.values, top.indices)))
@@ -101,7 +91,7 @@ def main():
         ax.set_title(f"layer {l}", fontsize=10, color=TEXT, loc="left")
         ax.set_xticks(range(T), labels, rotation=60, ha="right", fontsize=8, color=TEXT_2)
         ax.set_yticks(range(0, n_head, 2), [f"h{h}" for h in range(0, n_head, 2)], fontsize=8, color=TEXT_2)
-        ax.axvline(s, color="#f47230", lw=1, ls="--")  # subject token marker
+        ax.axvline(s, color=COLORS[1], lw=1, ls="--")  # subject token marker
         for spine in ax.spines.values():
             spine.set_visible(False)
     fig.colorbar(im, ax=axes, shrink=0.6, label="attention weight")
