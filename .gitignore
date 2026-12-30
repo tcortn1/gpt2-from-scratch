@@ -1,0 +1,15 @@
+# checkpoints and data stay out of git
+*.pt
+edu_fineweb10B*/
+hellaswag/
+log/
+lambda_out/
+
+# local Lambda state
+.lambda_instance
+.lambda_watchdog*
+
+__pycache__/
+.venv/
+.ipynb_checkpoints/
+.DS_Store

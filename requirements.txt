@@ -1,0 +1,7 @@
+torch>=2.5
+numpy
+tiktoken
+datasets
+tqdm
+matplotlib
+transformers  # only for sample_gpt2.py --compare / --hf
